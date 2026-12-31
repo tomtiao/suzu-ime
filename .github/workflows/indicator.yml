@@ -1,0 +1,34 @@
+name: Windows indicator test
+on:
+  push:
+    branches: [test/windows-indicator]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test both architectures
+        shell: pwsh
+        run: |
+          foreach ($arch in 'x64','x86') {
+            $platform = if ($arch -eq 'x64') { 'x64' } else { 'Win32' }
+            cmake -S windows -B build/$arch -G 'Visual Studio 17 2022' -A $platform
+            if ($LASTEXITCODE) { exit 1 }
+            cmake --build build/$arch --config Release --parallel 4
+            if ($LASTEXITCODE) { exit 1 }
+            ctest --test-dir build/$arch -C Release -R 'suzu_win_tip_' --output-on-failure --no-tests=error
+            if ($LASTEXITCODE) { exit 1 }
+            New-Item -ItemType Directory -Path dist/tip/$arch
+            Copy-Item build/$arch/SuzuTIP/Release/SuzuTip*.dll dist/tip/$arch
+          }
+          Copy-Item build/x64/SuzuServer/Release/SuzuServer.exe dist/
+          if (Test-Path tools/indicator-test) { Copy-Item tools/indicator-test/* dist/ }
+          Get-ChildItem dist -Recurse -File | Get-FileHash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: suzu-windows-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
