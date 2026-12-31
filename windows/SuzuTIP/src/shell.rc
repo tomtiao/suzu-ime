@@ -21,3 +21,5 @@ BEGIN
     VALUE "Translation", 0x0804, 1200
   END
 END
+
+101 ICON "../../../assets/branding/windows/app.ico"

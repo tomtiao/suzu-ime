@@ -40,6 +40,7 @@ add_library(SuzuTipCore SHARED
   src/key_flow.cpp
   src/key_translator.cpp
   src/range_replace.cpp
+  src/mode_button.cpp
   src/text_service.cpp
   src/suzu_tip_core.def
 )
@@ -63,6 +64,8 @@ target_link_libraries(SuzuTipCore
     advapi32
     user32
     gdi32
+    oleaut32
+    uuid
 )
 
 if(MSVC)
