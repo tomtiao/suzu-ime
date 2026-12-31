@@ -1,6 +1,7 @@
 #include "text_service.h"
 #include "mode_button.h"
 #include "guids.h"
+#include "mode_id.h"
 
 #include <olectl.h>
 #include <cstdint>
@@ -111,7 +112,7 @@ STDMETHODIMP ModeButton::GetInfo(TF_LANGBARITEMINFO* info) {
   if (!info) return E_POINTER;
   *info = {};
   info->clsidService = kClsidSuzuTextService;
-  info->guidItem = GUID_LBI_INPUTMODE;
+  info->guidItem = kInputModeItem;
   info->dwStyle = TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_SHOWNINTRAY;
   wcscpy_s(info->szDescription, L"Suzu 输入模式");
   return S_OK;
