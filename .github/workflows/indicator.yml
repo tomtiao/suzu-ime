@@ -17,14 +17,14 @@ jobs:
             $platform = if ($arch -eq 'x64') { 'x64' } else { 'Win32' }
             cmake -S windows -B build/$arch -G 'Visual Studio 17 2022' -A $platform
             if ($LASTEXITCODE) { exit 1 }
-            cmake --build build/$arch --config Release --parallel 4
+            cmake --build build/$arch --config Release --parallel 4 --target SuzuTIP SuzuTipCore suzu_win_tip_unit_tests suzu_win_tip_replace_tests suzu_win_tip_skin_tests
             if ($LASTEXITCODE) { exit 1 }
             ctest --test-dir build/$arch -C Release -R 'suzu_win_tip_' --output-on-failure --no-tests=error
             if ($LASTEXITCODE) { exit 1 }
             New-Item -ItemType Directory -Path dist/tip/$arch
             Copy-Item build/$arch/SuzuTIP/Release/SuzuTip*.dll dist/tip/$arch
           }
-          Copy-Item build/x64/SuzuServer/Release/SuzuServer.exe dist/
+
           if (Test-Path tools/indicator-test) { Copy-Item tools/indicator-test/* dist/ }
           Get-ChildItem dist -Recurse -File | Get-FileHash
       - uses: actions/upload-artifact@v4
