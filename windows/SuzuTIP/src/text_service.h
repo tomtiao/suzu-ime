@@ -19,6 +19,7 @@
 #include "cursor_swap.h"
 #include "ipc_session_client.h"
 #include "key_flow.h"
+#include "mode_button.h"
 #include "key_lag.h"
 
 namespace suzu::win::tip {
@@ -245,6 +246,10 @@ class TextService final : public ITfTextInputProcessorEx,
   HostCapabilities host_caps_{};
   IpcSessionClient ipc_client_;
   CandidateWindow candidate_window_;
+  friend class ModeButton;
+  HRESULT ToggleInputMode() noexcept;
+  void SyncMode(bool composing, bool ascii);
+  Microsoft::WRL::ComPtr<ModeButton> mode_button_;
   KeyFlow key_flow_;
   bool focus_secure_ = false;
 #ifdef SUZU_TIP_DIAG

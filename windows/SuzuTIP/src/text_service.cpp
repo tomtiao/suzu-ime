@@ -467,6 +467,11 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* thread_mgr,
       return E_FAIL;
     }
     active_ = true;
+    if (host_caps_.can_connect_desktop_pipe) {
+      Microsoft::WRL::ComPtr<ModeButton> button;
+      button.Attach(new (std::nothrow) ModeButton(this));
+      if (button && button->Attach(thread_mgr_)) mode_button_ = button;
+    }
     // 切到 Suzu 时光标可能已经在某个输入框里（包括密码框），TSF 不会再发
     // OnSetFocus，这里主动读一次。
     ITfDocumentMgr* dim = nullptr;
@@ -483,6 +488,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* thread_mgr,
 STDMETHODIMP TextService::Deactivate() {
   active_ = false;
   try {
+    if (auto button = std::move(mode_button_)) button->Detach();
     UnadviseSinks();
     // 切走输入法（如 Win+Space）时在组合所在的文档里结束它，不留预编辑残字。
     EndCompositionIfAny();
@@ -884,7 +890,7 @@ bool TextService::SendKeyToServer(ITfContext* context, const KeyStateInput& ks,
     if (ipc_client_.IsConnected()) {
       key_flow_.OnCompositionTerminated();
     }
-    key_flow_.OnSnapshot(false, key_flow_.ascii_mode());
+    SyncMode(false, key_flow_.ascii_mode());
     return false;
   }
 
@@ -892,10 +898,10 @@ bool TextService::SendKeyToServer(ITfContext* context, const KeyStateInput& ks,
   if (!snap.handled && snap.composing && snap.commit_text.empty()) {
     const KeyFlow::RefusedChord refused = KeyFlow::OnRefusedChord(ks);
     if (refused != KeyFlow::RefusedChord::kKeep) {
-      key_flow_.OnSnapshot(true, snap.ascii_mode);
+      SyncMode(true, snap.ascii_mode);
       protocol::SnapshotResponse cleared;
       if (ipc_client_.SendCommand(kCmdClearComposition, 0, cleared)) {
-        key_flow_.OnSnapshot(false, cleared.ascii_mode);
+        SyncMode(false, cleared.ascii_mode);
       } else {
         key_flow_.OnCompositionTerminated();  // 下一个键之前再清
       }
@@ -905,7 +911,7 @@ bool TextService::SendKeyToServer(ITfContext* context, const KeyStateInput& ks,
   }
 
   const bool prev_ascii = key_flow_.ascii_mode();
-  key_flow_.OnSnapshot(snap.composing, snap.ascii_mode);
+  SyncMode(snap.composing, snap.ascii_mode);
   if (snap.handled || !snap.commit_text.empty() || composition_ != nullptr) {
     ApplySnapshot(context, snap);
   }
@@ -1058,10 +1064,10 @@ bool TextService::SendCapsLock(ITfContext* context, int32_t modifiers) {
     if (ipc_client_.IsConnected()) {
       key_flow_.OnCompositionTerminated();
     }
-    key_flow_.OnSnapshot(false, key_flow_.ascii_mode());
+    SyncMode(false, key_flow_.ascii_mode());
     return false;
   }
-  key_flow_.OnSnapshot(snap.composing, snap.ascii_mode);
+  SyncMode(snap.composing, snap.ascii_mode);
   if (snap.handled || !snap.commit_text.empty() || composition_ != nullptr) {
     ApplySnapshot(context, snap);
   }
@@ -1069,6 +1075,26 @@ bool TextService::SendCapsLock(ITfContext* context, int32_t modifiers) {
     PushHostContext(context);
   }
   return snap.handled;
+}
+
+void TextService::SyncMode(bool composing, bool ascii) {
+  key_flow_.OnSnapshot(composing, ascii);
+  if (auto button = mode_button_) button->Update(ascii);
+}
+
+HRESULT TextService::ToggleInputMode() noexcept {
+  if (!active_ || !thread_mgr_ || focus_secure_) return S_FALSE;
+  try {
+    Microsoft::WRL::ComPtr<ITfDocumentMgr> doc;
+    Microsoft::WRL::ComPtr<ITfContext> context;
+    if (FAILED(thread_mgr_->GetFocus(&doc)) || !doc ||
+        FAILED(doc->GetTop(&context)) || !context || !active_) return S_FALSE;
+    KeyStateInput tap{};
+    tap.vk = ipc_client_.ctrl_switch() ? VK_LCONTROL : VK_LSHIFT;
+    return SendModifierTap(context.Get(), tap) ? S_OK : S_FALSE;
+  } catch (...) {
+    return E_FAIL;
+  }
 }
 
 bool TextService::SendModifierTap(ITfContext* context, const KeyStateInput& ks) {
@@ -1090,7 +1116,7 @@ bool TextService::SendModifierTap(ITfContext* context, const KeyStateInput& ks) 
     return false;
   }
   const bool prev_ascii = key_flow_.ascii_mode();
-  key_flow_.OnSnapshot(release.composing, release.ascii_mode);
+  SyncMode(release.composing, release.ascii_mode);
   SUZU_DIAG("shift-tap server press.handled=%d release.handled=%d ascii %d->%d composing=%d", press.handled ? 1 : 0,
             release.handled ? 1 : 0, prev_ascii ? 1 : 0, release.ascii_mode ? 1 : 0, release.composing ? 1 : 0);
   if (release.handled || !release.commit_text.empty() ||
@@ -1211,7 +1237,7 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* dim_focus,
 
     protocol::SnapshotResponse snap;
     if (ipc_client_.Activate(CurrentHostAppId(), secure, snap)) {
-      key_flow_.OnSnapshot(snap.composing, snap.ascii_mode);
+      SyncMode(snap.composing, snap.ascii_mode);
       if (!secure && read_ok) {
         ipc_client_.SetHostContext(kContextSourceTsf, false, before);
       }
@@ -1563,7 +1589,7 @@ void TextService::RestoreServerSession(ITfContext* context, bool may_edit) {
     return;
   }
   if (has_snap) {
-    key_flow_.OnSnapshot(snap.composing, snap.ascii_mode);
+    SyncMode(snap.composing, snap.ascii_mode);
     // 新会话没有输入串：我们仍显示的旧组合已经对不上了。
     if (!snap.composing && composition_ != nullptr) {
       if (may_edit) {
@@ -1979,7 +2005,7 @@ void TextService::NoteEnglishKey() {
   if (ask) {
     StopEnglishTimer();
     protocol::SnapshotResponse snap;
-    if (ipc_client_.NoteEnglishKey(0, snap)) key_flow_.OnSnapshot(false, snap.ascii_mode);
+    if (ipc_client_.NoteEnglishKey(0, snap)) SyncMode(false, snap.ascii_mode);
   } else if (english_timer_ == 0) {
     t_english_owner = this;
     english_timer_ = SetTimer(nullptr, 0, kEnglishReportMs, EnglishTimerProc);
@@ -1992,7 +2018,7 @@ void TextService::OnEnglishTimer() {
     if (key_flow_.composing() || composition_ != nullptr || !key_flow_.ascii_mode()) return;
     protocol::SnapshotResponse snap;
     if (ipc_client_.NoteEnglishKey(static_cast<uint32_t>(GetTickCount64() - english_key_ms_), snap)) {
-      key_flow_.OnSnapshot(false, snap.ascii_mode);
+      SyncMode(false, snap.ascii_mode);
     }
   } catch (...) {
   }
@@ -2045,7 +2071,7 @@ void TextService::OnHintTimer() {
     if (!ready) return;
     protocol::SnapshotResponse snap;
     if (!ipc_client_.ClaimFocusHint(snap)) return;
-    key_flow_.OnSnapshot(false, snap.ascii_mode);
+    SyncMode(false, snap.ascii_mode);
     if (snap.handled) candidate_window_.ShowModeToast(/*ascii_mode=*/true, anchor, /*has_anchor=*/true);
   } catch (...) {
   }
