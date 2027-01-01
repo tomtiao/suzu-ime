@@ -9,9 +9,12 @@
 
 namespace suzu::win::tip {
 
+// Only a normal desktop process should start the shared server.
+bool CanAutoLaunchServer() noexcept;
+
 // Manages the TIP's input-channel pipe connection, session lifecycle,
 // focus generation fencing, and exponential reconnect backoff.
-// Never spawns SuzuServer.exe and never replays unacknowledged keystrokes.
+// Never replays unacknowledged keystrokes.
 class IpcSessionClient {
  public:
   explicit IpcSessionClient(std::wstring pipe_override = {});

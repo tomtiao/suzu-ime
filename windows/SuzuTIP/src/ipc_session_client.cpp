@@ -129,12 +129,7 @@ bool TryAutoLaunchServer(uint64_t now_ms) noexcept {
   }
   if (server_exe.empty()) return false;
 
-  // An elevated host would start the server elevated too; leave that case to
-  // login autostart or the next normal-privilege app that types.
-  // 沙盒里的程序同样留给它们去启动。
-  if (IsCurrentProcessElevated() || IsCurrentProcessSandboxed()) {
-    return false;
-  }
+  if (!CanAutoLaunchServer()) return false;
 
   // CreateProcessW 可能要几十到几百毫秒，不在宿主 UI 线程上做。后台线程持有
   // 本 DLL 的一个引用，跑完用 FreeLibraryAndExitThread 释放，DLL 不会中途被卸载。
@@ -192,6 +187,10 @@ bool TryAutoLaunchServer(uint64_t now_ms) noexcept {
 }
 
 }  // namespace
+
+bool CanAutoLaunchServer() noexcept {
+  return !IsCurrentProcessElevated() && !IsCurrentProcessSandboxed();
+}
 
 IpcSessionClient::IpcSessionClient(std::wstring pipe_override)
     : pipe_override_(std::move(pipe_override)) {}

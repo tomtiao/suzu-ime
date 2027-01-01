@@ -12,17 +12,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      # 只编 x64（去掉 x86 循环，省一半构建时间）；本阶段不改生产代码，不需要 dist/ 产物。
       - name: Configure and build (x64 only)
         shell: pwsh
         run: |
           cmake -S windows -B build/x64 -G 'Visual Studio 17 2022' -A x64
           if ($LASTEXITCODE) { exit 1 }
-          cmake --build build/x64 --config Release --parallel 4 --target suzu_win_transport_tests suzu_win_tip_unit_tests suzu_win_appcontainer_tests
+          cmake --build build/x64 --config Release --parallel 4 --target suzu_win_transport_tests suzu_win_tip_unit_tests suzu_win_tip_candidate_ui_tests win_render_test suzu_win_appcontainer_tests
           if ($LASTEXITCODE) { exit 1 }
-      # -V 确保成功用例的诊断日志（T03/T05/R02 等假设验证输出）也完整打印。
       - name: Run tests (verbose)
         shell: pwsh
         run: |
-          ctest --test-dir build/x64 -C Release -R 'suzu_win_transport_tests|suzu_win_tip_unit_tests|appcontainer' --output-on-failure --no-tests=error -V
+          ctest --test-dir build/x64 -C Release -R 'suzu_win_transport_tests|suzu_win_tip_unit_tests|suzu_win_tip_candidate_ui_tests|win_render_async|appcontainer' --output-on-failure --no-tests=error -V
           if ($LASTEXITCODE) { exit 1 }

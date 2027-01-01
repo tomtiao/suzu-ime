@@ -65,12 +65,11 @@ if(MSVC)
 endif()
 add_test(NAME win_render_async COMMAND win_render_test async)
 # AppContainer IPC 测试：单可执行文件父子进程模式（父进程做桌面侧控制器与服务端，
-# --child-ac 拉起自身作为真实 AppContainer 子进程）。
+# --child 拉起自身作为真实 AppContainer 子进程）。
 add_executable(suzu_win_appcontainer_tests appcontainer_test.cpp
   ../../SuzuTIP/src/ipc_session_client.cpp)
 target_compile_features(suzu_win_appcontainer_tests PRIVATE cxx_std_17)
 target_include_directories(suzu_win_appcontainer_tests PRIVATE
-  ../../SuzuTransport/src
   ../../SuzuTIP/src
   ../../SuzuTIP/include)
 target_link_libraries(suzu_win_appcontainer_tests PRIVATE
@@ -82,7 +81,13 @@ target_link_libraries(suzu_win_appcontainer_tests PRIVATE
 if(MSVC)
   target_compile_options(suzu_win_appcontainer_tests PRIVATE /utf-8 /Zc:preprocessor /EHsc /W4)
 endif()
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+  target_compile_definitions(suzu_win_appcontainer_tests PRIVATE SUZU_TEST_RENDER)
+  target_include_directories(suzu_win_appcontainer_tests PRIVATE ../../SuzuServer/src)
+  target_link_libraries(suzu_win_appcontainer_tests PRIVATE suzu_renderer)
+endif()
 add_test(NAME suzu_win_appcontainer_tests COMMAND suzu_win_appcontainer_tests)
+set_tests_properties(suzu_win_appcontainer_tests PROPERTIES TIMEOUT 60)
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)  # 渲染器只有 x64
   add_executable(win_scene_test scene_test.cpp)
   target_compile_features(win_scene_test PRIVATE cxx_std_17)
