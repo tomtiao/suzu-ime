@@ -10,6 +10,40 @@ namespace suzu::win::tip {
 namespace {
 using Microsoft::WRL::ComPtr;
 
+// TrayWndProc handles WM_NCCREATE itself. The window can have an empty title.
+// Accept only the server next to this installation's tip/<arch> directory.
+HWND FindTrayHost() noexcept {
+  HWND tray = FindWindowW(L"SuzuServerTrayHostWindow", nullptr);
+  DWORD pid = 0;
+  if (!tray || !GetWindowThreadProcessId(tray, &pid) || !pid) return nullptr;
+  HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!process) return nullptr;
+  wchar_t image[MAX_PATH * 4]{};
+  DWORD size = _countof(image);
+  BOOL ok = QueryFullProcessImageNameW(process, 0, image, &size);
+  CloseHandle(process);
+  if (!ok) return nullptr;
+
+  HMODULE module = nullptr;
+  if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                              GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                          reinterpret_cast<LPCWSTR>(&FindTrayHost), &module)) return nullptr;
+  wchar_t path[MAX_PATH * 4]{};
+  DWORD n = GetModuleFileNameW(module, path, _countof(path));
+  if (!n || n >= _countof(path)) return nullptr;
+  for (int i = 0; i < 3; ++i) {
+    wchar_t* slash = wcsrchr(path, L'\\');
+    if (!slash) return nullptr;
+    *slash = 0;
+  }
+  constexpr wchar_t suffix[] = L"\\SuzuServer.exe";
+  if (wcslen(path) + _countof(suffix) > _countof(path)) return nullptr;
+  wcscat_s(path, suffix);
+  if (CompareStringOrdinal(path, -1, image, -1, TRUE) != CSTR_EQUAL) return nullptr;
+  DWORD owner = 0;
+  return GetWindowThreadProcessId(tray, &owner) && owner == pid ? tray : nullptr;
+}
+
 // Draw white on black, then use the grayscale coverage as straight alpha.
 HICON ModeIcon(bool ascii) {
   HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
@@ -147,7 +181,7 @@ STDMETHODIMP ModeButton::OnClick(TfLBIClick click, POINT, const RECT*) {
   if (!owner_) return S_FALSE;
   if (click == TF_LBI_CLK_RIGHT) {
     // Suzu 4.0 tray callback. No pointers or text cross process boundaries.
-    HWND tray = FindWindowW(L"SuzuServerTrayHostWindow", L"SuzuTray");
+    HWND tray = FindTrayHost();
     return tray && PostMessageW(tray, WM_APP + 101, 0, WM_CONTEXTMENU) ? S_OK : S_FALSE;
   }
   if (click != TF_LBI_CLK_LEFT) return S_FALSE;
